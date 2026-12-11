@@ -40,7 +40,7 @@ class AndroidMidiTransport private constructor(
 ) : MidiLink {
     private val inputPort = device.openInputPort(0)
         ?: throw IllegalStateException("não foi possível abrir a porta de entrada MIDI")
-    private val queue = ArrayBlockingQueue<ByteArray>(64)
+    private val queue = ArrayBlockingQueue<ByteArray>(256)
     private val outputPort = device.openOutputPort(0)
         ?: throw IllegalStateException("não foi possível abrir a porta de saída MIDI").also { inputPort.close() }
 
@@ -65,7 +65,10 @@ class AndroidMidiTransport private constructor(
                         } else if (rxBuffer.size() > 0) {
                             rxBuffer.write(b.toInt())
                             if (b == 0xF7.toByte()) {
-                                queue.offer(rxBuffer.toByteArray())
+                                // put (não offer): a lista de presets tem ~106
+                                // quadros e offer descartava silenciosamente
+                                // quando a fila enchia.
+                                runCatching { queue.put(rxBuffer.toByteArray()) }
                                 rxBuffer.reset()
                             }
                         }

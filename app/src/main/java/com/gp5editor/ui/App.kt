@@ -55,6 +55,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Estado da conexão com o pedal.
@@ -103,6 +105,12 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
     private var link: MidiLink? = null
     private var androidTransport: AndroidMidiTransport? = null
 
+    // O protocolo só permite uma mensagem por vez no mesmo link: duas
+    // consultas em paralelo misturam os quadros das respostas e as duas
+    // caem em timeout/retry (era o que deixava tudo lento e fazia a lista
+    // de presets falhar enquanto a leitura de 1 preset passava).
+    private val linkMutex = Mutex()
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { catalogRepo.load() }.onSuccess { _catalog.value = it }
@@ -142,14 +150,28 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun afterConnect(link: MidiLink, transportName: String) {
         this.link = link
-        val firmwareOk = runCatching { Gp5Protocol.isStockFirmware(link) }.getOrDefault(false)
-        if (!firmwareOk) {
-            _message.value = "Atenção: o firmware do pedal não é o V1.0.6 esperado. " +
-                "O app só foi validado com o firmware original V1.0.6."
+        viewModelScope.launch(Dispatchers.IO) {
+            val firmwareOk = runCatching { linkMutex.withLock { Gp5Protocol.isStockFirmware(link) } }.getOrDefault(false)
+            if (!firmwareOk) {
+                _message.value = "Atenção: o firmware do pedal não é o V1.0.6 esperado. " +
+                    "O app só foi validado com o firmware original V1.0.6."
+            }
+            _connection.value = ConnectionState.Connected(transportName, firmwareOk)
+            // Sequencial, não em paralelo: lista primeiro, depois o preset.
+            runCatching { linkMutex.withLock { Gp5Protocol.listPresets(link) } }
+                .onSuccess { _presetList.value = it }
+                .onFailure { _message.value = "Não consegui listar os presets: ${it.message}" }
+            loadPresetBlocking(link, _currentIndex.value)
         }
-        _connection.value = ConnectionState.Connected(transportName, firmwareOk)
-        refreshPresetList()
-        loadPreset(_currentIndex.value)
+    }
+
+    private suspend fun loadPresetBlocking(l: MidiLink, n: Int) {
+        _currentIndex.value = n
+        _busy.value = true
+        runCatching { linkMutex.withLock { Gp5Protocol.readPreset(l, n) } }
+            .onSuccess { _currentPreset.value = it }
+            .onFailure { _message.value = "Não consegui ler o preset ${Preset.label(n)}: ${it.message}" }
+        _busy.value = false
     }
 
     fun disconnect() {
@@ -164,7 +186,7 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshPresetList() {
         val l = link ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { Gp5Protocol.listPresets(l) }
+            runCatching { linkMutex.withLock { Gp5Protocol.listPresets(l) } }
                 .onSuccess { _presetList.value = it }
                 .onFailure { _message.value = "Não consegui listar os presets: ${it.message}" }
         }
@@ -172,22 +194,15 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadPreset(n: Int) {
         val l = link ?: return
-        _currentIndex.value = n
-        viewModelScope.launch(Dispatchers.IO) {
-            _busy.value = true
-            runCatching { Gp5Protocol.readPreset(l, n) }
-                .onSuccess { _currentPreset.value = it }
-                .onFailure { _message.value = "Não consegui ler o preset ${Preset.label(n)}: ${it.message}" }
-            _busy.value = false
-        }
+        viewModelScope.launch(Dispatchers.IO) { loadPresetBlocking(l, n) }
     }
 
     /** Troca de preset direta por CC#0 (confirmado ao vivo em 2026-12-11). */
     fun selectPresetCc(n: Int) {
         val l = link ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { l.send(CcMap.selectPreset(n)) }
-            loadPreset(n)
+            linkMutex.withLock { runCatching { l.send(CcMap.selectPreset(n)) } }
+            loadPresetBlocking(l, n)
         }
     }
 
@@ -196,7 +211,7 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             _busy.value = true
             runCatching {
-                presetRepo.backupAll(l) { done, _, _ -> _backupProgress.value = done }
+                linkMutex.withLock { presetRepo.backupAll(l) { done, _, _ -> _backupProgress.value = done } }
             }.onSuccess {
                 _backupDone.value = true
                 _message.value = "Backup pronto: 100 presets salvos em .prst."
@@ -213,7 +228,7 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
         val preset = _currentPreset.value ?: return
         _currentPreset.value = preset.withParam(block, slot, value)
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { Gp5Protocol.Live.param(l, block, slot, value) }
+            runCatching { linkMutex.withLock { Gp5Protocol.Live.param(l, block, slot, value) } }
                 .onFailure { _message.value = "Não consegui mudar o parâmetro: ${it.message}" }
         }
     }
@@ -223,7 +238,7 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
         val preset = _currentPreset.value ?: return
         _currentPreset.value = preset.withBlockOn(block, on)
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { Gp5Protocol.Live.blockOn(l, block, on) }
+            runCatching { linkMutex.withLock { Gp5Protocol.Live.blockOn(l, block, on) } }
                 .onFailure { _message.value = "Não consegui ligar/desligar o bloco: ${it.message}" }
         }
     }
@@ -239,7 +254,7 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
             .copy(params = preset.params.mapIndexed { b, row -> if (b == block) newParams else row })
         _currentPreset.value = updated
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { Gp5Protocol.Live.model(l, block, effect.fxid) }
+            runCatching { linkMutex.withLock { Gp5Protocol.Live.model(l, block, effect.fxid) } }
                 .onFailure { _message.value = "Não consegui trocar o modelo: ${it.message}" }
         }
     }
@@ -254,7 +269,7 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch(Dispatchers.IO) {
             _busy.value = true
-            runCatching { Gp5Protocol.writePreset(l, _currentIndex.value, preset) }
+            runCatching { linkMutex.withLock { Gp5Protocol.writePreset(l, _currentIndex.value, preset) } }
                 .onSuccess {
                     _currentPreset.value = it
                     _message.value = "Preset ${Preset.label(_currentIndex.value)} salvo no pedal."
