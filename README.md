@@ -1,12 +1,12 @@
-# GP-5 Editor — app Android pt-BR para o Valeton GP-5 (v1)
+# Tone Valet — editor Android em pt-BR para pedal multi-efeitos (v1)
 
-Editor para o pedal Valeton GP-5 com o **firmware original V1.0.6**.
+Editor para pedal multi-efeitos com o **firmware original V1.0.6**.
 Não instala firmware, não atualiza firmware e nunca envia os comandos
 proibidos da SPEC (§6.3: loader, armazenamento SnapTone/IR, mover preset).
 
 ## Por que outro app?
 
-O app oficial (Valeton Suite) segue o **idioma do sistema do pedal** — se o
+O app oficial segue o **idioma do sistema do pedal** — se o
 pedal é chinês, o app fica em chinês e a troca de idioma some. Este app é
 **pt-BR por escolha do usuário** e nunca segue o idioma do pedal.
 
@@ -113,7 +113,7 @@ Para instalar no celular:
 > Nenhum teste com o pedal de verdade foi feito nesta VM. Antes de usar a
 > v1 com o pedal, faça nesta ordem:
 
-1. Ligue o pedal no celular com o cabo OTG. O app deve listar o GP-5 MIDI.
+1. Ligue o pedal no celular com o cabo OTG. O app deve listar o dispositivo MIDI do pedal.
 2. Conecte e confira se o firmware é V1.0.6 (a tela mostra o aviso se não for).
 3. **Faça o backup** (botão Backup na tela) e confira os 100 arquivos `.prst`.
 4. Leia o preset 05 e compare com o app oficial (Foxy 30N, Gain 28,
@@ -122,7 +122,7 @@ Para instalar no celular:
 6. Troque de preset por CC#0 e pelos botões da lista.
 7. Teste o BLE: segure o knob PARA para ligar o BT, conecte pelo app e
    repita os passos 4–5. Se o pedal não responder por BLE, use USB-OTG —
-   a edição por BLE no GP-5 ainda não foi provada byte a byte (a captura ao
+   a edição por BLE no pedal ainda não foi provada byte a byte (a captura ao
    vivo de 2026-12-11 confirmou o serviço/characteristic, não o framing).
 8. Compare um `.prst` exportado pelo app com o exportado pelo Launchpad no
    PC (mesmo preset, mesmos bytes).
@@ -154,8 +154,8 @@ app/src/test/         testes de unidade do protocolo + pedal simulado
 
 - Protocolo reimplementado a partir da SPEC e do comportamento documentado
   pelo OpenGP5 Launchpad (MIT). Nenhum código do VLTN Tone Studio (GPL-3.0)
-  foi copiado; nenhum código/asset proprietário da Valeton/Hotone foi copiado.
+  foi copiado; nenhum código/asset proprietário do fabricante foi copiado.
 - Catálogo de efeitos: dados funcionais (nomes, faixas, padrões) extraídos do
   app oficial — sem imagens, fontes, áudios ou firmware.
 
-Ver também: `../valeton-gp5-rea/SPEC.md` e `docs/CHANGELOG.md`.
+Ver também: `docs/CHANGELOG.md`.
