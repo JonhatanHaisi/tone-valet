@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import com.gp5editor.protocol.MidiLink
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -43,10 +44,34 @@ class AndroidMidiTransport private constructor(
     private val outputPort = device.openOutputPort(0)
         ?: throw IllegalStateException("não foi possível abrir a porta de saída MIDI").also { inputPort.close() }
 
+    // Android MidiReceiver NÃO garante fronteiras de mensagem: um onSend pode
+    // trazer meio SysEx, ou vários SysEx juntos. O Web MIDI entrega uma
+    // mensagem completa por evento; aqui remontamos o fluxo de bytes em
+    // mensagens F0...F7 antes de enfileirar — sem isso, respostas de vários
+    // quadros (ler preset = 26 quadros) nunca chegavam inteiras e o pedido
+    // caía em "pedal não respondeu", enquanto pedidos de 1 quadro
+    // (firmware V1.0.6) funcionavam. Bytes fora de um SysEx são ignorados.
+    private val rxBuffer = ByteArrayOutputStream()
+
     init {
         outputPort.connect(object : MidiReceiver() {
             override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-                queue.offer(msg.copyOfRange(offset, offset + count))
+                synchronized(rxBuffer) {
+                    for (i in offset until offset + count) {
+                        val b = msg[i]
+                        if (b == 0xF0.toByte()) {
+                            rxBuffer.reset()
+                            rxBuffer.write(b.toInt())
+                        } else if (rxBuffer.size() > 0) {
+                            rxBuffer.write(b.toInt())
+                            if (b == 0xF7.toByte()) {
+                                queue.offer(rxBuffer.toByteArray())
+                                rxBuffer.reset()
+                            }
+                        }
+                        // byte fora de SysEx (ex.: CC do pedal): ignora
+                    }
+                }
             }
         })
     }
@@ -60,6 +85,7 @@ class AndroidMidiTransport private constructor(
 
     override fun flush() {
         queue.clear()
+        synchronized(rxBuffer) { rxBuffer.reset() }
     }
 
     fun close() {
