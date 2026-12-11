@@ -1,0 +1,150 @@
+package com.gp5editor.transport
+
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.media.midi.MidiDevice
+import android.media.midi.MidiDeviceInfo
+import android.media.midi.MidiManager
+import android.media.midi.MidiReceiver
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelUuid
+import com.gp5editor.protocol.MidiLink
+import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * Transporte MIDI via Android MidiManager — USB-MIDI e BLE-MIDI.
+ *
+ * O GP-5 aparece para o Android como dispositivo MIDI:
+ * - USB: `MidiManager.getDevices()` lista o "GP-5 MIDI" (confirmado no PC
+ *   em 2026-12-11; no celular, via OTG, o Android expõe o mesmo endpoint).
+ * - BLE: o app oficial usa `MidiManager.openBluetoothDevice()` (BLE-MIDI do
+ *   Android, serviço 03b80e5a-ede8-4b33-a751-6ce34ec4c700, characteristic
+ *   7772e5db-3868-4112-a1a9-f2669d106bf3 — confirmada ao vivo via nRF Connect
+ *   em 2026-12-11). O Android resolve a characteristic internamente; o app
+ *   só abre o dispositivo BLE-MIDI e usa as portas MIDI normais.
+ *
+ * Nos dois casos o framing SysEx é o mesmo (§6.2 da SPEC); só o
+ * encapsulamento muda, e o SO cuida dele.
+ */
+class AndroidMidiTransport private constructor(
+    private val device: MidiDevice,
+) : MidiLink {
+    private val inputPort = device.openInputPort(0)
+        ?: throw IllegalStateException("não foi possível abrir a porta de entrada MIDI")
+    private val queue = ArrayBlockingQueue<ByteArray>(64)
+    private val outputPort = device.openOutputPort(0)
+        ?: throw IllegalStateException("não foi possível abrir a porta de saída MIDI").also { inputPort.close() }
+
+    init {
+        outputPort.connect(object : MidiReceiver() {
+            override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
+                queue.offer(msg.copyOfRange(offset, offset + count))
+            }
+        })
+    }
+
+    override fun send(bytes: ByteArray) {
+        inputPort.send(bytes, 0, bytes.size)
+    }
+
+    override fun receive(timeoutMs: Long): ByteArray? =
+        queue.poll(timeoutMs, TimeUnit.MILLISECONDS)
+
+    override fun flush() {
+        queue.clear()
+    }
+
+    fun close() {
+        runCatching { inputPort.close() }
+        runCatching { outputPort.close() }
+        runCatching { device.close() }
+    }
+
+    companion object {
+        /** Nome que identifica o GP-5 numa porta MIDI (USB ou Bluetooth). */
+        fun isGp5Port(name: String?): Boolean {
+            if (name.isNullOrBlank() || "Bluetooth" in name) return false
+            // "GP-5" sem dígito depois (para não confundir com GP-50).
+            return Regex("GP-5(?!\\d)").containsMatchIn(name)
+        }
+
+        /** Dispositivos MIDI visíveis: o GP-5 por USB e por BLE-MIDI. */
+        fun listMidiDevices(context: Context): List<MidiDeviceInfo> {
+            val manager = context.getSystemService(Context.MIDI_SERVICE) as MidiManager
+            return manager.devices.filter { info ->
+                val props = info.properties
+                val name = props.getString(MidiDeviceInfo.PROPERTY_NAME).orEmpty()
+                Regex("GP-5(?!\\d)").containsMatchIn(name) ||
+                    info.type == MidiDeviceInfo.TYPE_USB ||
+                    info.type == MidiDeviceInfo.TYPE_BLUETOOTH
+            }
+        }
+
+        @Deprecated("Use listMidiDevices", ReplaceWith("listMidiDevices(context)"))
+        fun listUsbDevices(context: Context): List<MidiDeviceInfo> = listMidiDevices(context)
+
+        fun openUsb(context: Context, info: MidiDeviceInfo, onOpened: (AndroidMidiTransport) -> Unit, onError: (Throwable) -> Unit) {
+            val manager = context.getSystemService(Context.MIDI_SERVICE) as MidiManager
+            manager.openDevice(info, { device ->
+                if (device == null) onError(IllegalStateException("o pedal não abriu"))
+                else onOpened(AndroidMidiTransport(device))
+            }, Handler(Looper.getMainLooper()))
+        }
+
+        /** Abre um dispositivo BLE-MIDI já pareado/conectado via Bluetooth. */
+        fun openBluetooth(
+            context: Context,
+            bluetoothDevice: BluetoothDevice,
+            onOpened: (AndroidMidiTransport) -> Unit,
+            onError: (Throwable) -> Unit,
+        ) {
+            val manager = context.getSystemService(Context.MIDI_SERVICE) as MidiManager
+            manager.openBluetoothDevice(bluetoothDevice, { device ->
+                if (device == null) onError(IllegalStateException("o pedal BLE não abriu"))
+                else onOpened(AndroidMidiTransport(device))
+            }, Handler(Looper.getMainLooper()))
+        }
+    }
+}
+
+/** Scan BLE procurando o serviço BLE-MIDI do GP-5. */
+class BleMidiScanner(private val context: Context) {
+    companion object {
+        val BLE_MIDI_SERVICE_UUID: UUID =
+            UUID.fromString("03b80e5a-ede8-4b33-a751-6ce34ec4c700")
+    }
+
+    fun scan(onFound: (BluetoothDevice) -> Unit, onError: (Throwable) -> Unit) {
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+            ?: return onError(IllegalStateException("sem adaptador Bluetooth"))
+        if (!adapter.isEnabled) return onError(IllegalStateException("o Bluetooth está desligado"))
+        val scanner = adapter.bluetoothLeScanner
+            ?: return onError(IllegalStateException("o scanner BLE não está disponível"))
+        val filter = ScanFilter.Builder()
+            .setServiceUuid(ParcelUuid(BLE_MIDI_SERVICE_UUID))
+            .build()
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+        scanner.startScan(
+            listOf(filter), settings,
+            object : ScanCallback() {
+                override fun onScanResult(callbackType: Int, result: ScanResult) {
+                    onFound(result.device)
+                }
+
+                override fun onScanFailed(errorCode: Int) {
+                    onError(IllegalStateException("scan BLE falhou: $errorCode"))
+                }
+            },
+        )
+    }
+}
