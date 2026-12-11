@@ -1,0 +1,98 @@
+package com.gp5editor.protocol
+
+/**
+ * Framing SysEx do GP-5 (§6.2 da SPEC, confirmado por OpenGP5 Launchpad e VLTN).
+ *
+ * - Mensagem SysEx: F0 ... F7.
+ * - Cada byte de dados vira dois nibbles (high primeiro) no fio.
+ * - Quadro: [crc, total, index, len, ...payload], payload de no máximo 19 bytes.
+ * - `total` = nº de quadros; `index` = 0..total-1.
+ * - CRC-8 (polinômio 0x07) sobre [0, total, index, len, ...payload].
+ * - Classe 0x01 = comando/dados do protocolo; 0xFF = dados de update (nunca usada aqui).
+ */
+object SysexFraming {
+    const val CHUNK = 19
+    const val CLASS_CMD = 0x01
+    const val CLASS_DATA = 0xFF
+
+    data class Packet(
+        val total: Int,
+        val index: Int,
+        val payload: ByteArray,
+        val crcOk: Boolean,
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is Packet) return false
+            return total == other.total && index == other.index &&
+                payload.contentEquals(other.payload) && crcOk == other.crcOk
+        }
+
+        override fun hashCode(): Int {
+            var result = total
+            result = 31 * result + index
+            result = 31 * result + payload.contentHashCode()
+            result = 31 * result + crcOk.hashCode()
+            return result
+        }
+    }
+
+    private fun crcOf(total: Int, index: Int, payload: ByteArray): Int {
+        val buf = ByteArray(4 + payload.size)
+        buf[0] = 0
+        buf[1] = total.toByte()
+        buf[2] = index.toByte()
+        buf[3] = payload.size.toByte()
+        payload.copyInto(buf, 4)
+        return Crc8.compute(buf)
+    }
+
+    /** Monta um quadro SysEx completo (F0 ... F7) para um pedaço do payload. */
+    fun buildPacket(total: Int, index: Int, payload: ByteArray): ByteArray {
+        require(total in 1..255) { "total de quadros fora de 1..255: $total" }
+        require(index in 0 until total) { "index fora de 0..${total - 1}: $index" }
+        require(payload.size <= CHUNK) { "payload maior que $CHUNK bytes: ${payload.size}" }
+        val body = ByteArray(4 + payload.size)
+        body[0] = crcOf(total, index, payload).toByte()
+        body[1] = total.toByte()
+        body[2] = index.toByte()
+        body[3] = payload.size.toByte()
+        payload.copyInto(body, 4)
+        val out = ByteArray(2 + body.size * 2)
+        out[0] = 0xF0.toByte()
+        for (i in body.indices) {
+            out[1 + i * 2] = (body[i].toInt() shr 4 and 0x0F).toByte()
+            out[2 + i * 2] = (body[i].toInt() and 0x0F).toByte()
+        }
+        out[out.size - 1] = 0xF7.toByte()
+        return out
+    }
+
+    /** Divide uma mensagem em quadros SysEx, na ordem. */
+    fun buildMessage(payload: ByteArray): List<ByteArray> {
+        val total = maxOf(1, (payload.size + CHUNK - 1) / CHUNK)
+        require(total <= 255) { "mensagem longa demais para o pedal: ${payload.size} bytes" }
+        return (0 until total).map { i ->
+            val chunk = payload.copyOfRange(i * CHUNK, minOf(payload.size, (i + 1) * CHUNK))
+            buildPacket(total, i, chunk)
+        }
+    }
+
+    /** Decodifica um quadro SysEx; null se não for um quadro bem formado. */
+    fun parsePacket(msg: ByteArray): Packet? {
+        if (msg.size < 2 || msg[0] != 0xF0.toByte() || msg[msg.size - 1] != 0xF7.toByte()) return null
+        if ((msg.size - 2) % 2 != 0) return null
+        val decoded = ByteArray((msg.size - 2) / 2)
+        for (i in decoded.indices) {
+            decoded[i] = (((msg[1 + i * 2].toInt() and 0x0F) shl 4) or (msg[2 + i * 2].toInt() and 0x0F)).toByte()
+        }
+        if (decoded.size < 4) return null
+        val crc = decoded[0].toInt() and 0xFF
+        val total = decoded[1].toInt() and 0xFF
+        val index = decoded[2].toInt() and 0xFF
+        val len = decoded[3].toInt() and 0xFF
+        if (4 + len > decoded.size) return null
+        val payload = decoded.copyOfRange(4, 4 + len)
+        return Packet(total, index, payload, crcOk = crc == crcOf(total, index, payload))
+    }
+}
