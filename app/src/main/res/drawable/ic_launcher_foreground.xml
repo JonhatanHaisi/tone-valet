@@ -9,7 +9,10 @@
         android:pathData="M34,44h40v28H34z" />
     <path android:fillColor="#E8E8E8"
         android:pathData="M38,47h32v5H38z" />
-    <circle android:fillColor="#E8E8E8" android:cx="44" android:cy="60" android:r="3" />
-    <circle android:fillColor="#E8E8E8" android:cx="54" android:cy="60" android:r="3" />
-    <circle android:fillColor="#E8E8E8" android:cx="64" android:cy="60" android:r="3" />
+    <path android:fillColor="#E8E8E8"
+        android:pathData="M41,60a3,3 0 1,0 6,0a3,3 0 1,0 -6,0z" />
+    <path android:fillColor="#E8E8E8"
+        android:pathData="M51,60a3,3 0 1,0 6,0a3,3 0 1,0 -6,0z" />
+    <path android:fillColor="#E8E8E8"
+        android:pathData="M61,60a3,3 0 1,0 6,0a3,3 0 1,0 -6,0z" />
 </vector>
