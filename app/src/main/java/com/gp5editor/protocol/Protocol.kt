@@ -31,6 +31,8 @@ interface MidiLink {
     /** Próximo quadro SysEx recebido, ou null se o timeout estourar. */
     fun receive(timeoutMs: Long): ByteArray?
     fun flush()
+    /** Link lento (BLE-MIDI): respostas levam mais tempo; timeouts dobram. */
+    val slow: Boolean get() = false
 }
 
 object Gp5Protocol {
@@ -73,12 +75,13 @@ object Gp5Protocol {
 
     /** Envia uma mensagem (qualquer tamanho), quadro a quadro, esperando ACKs. */
     fun sendMessage(link: MidiLink, msg: ByteArray, ackTimeoutMs: Long = 3000) {
+        val ackTimeout = if (link.slow) ackTimeoutMs * 2 else ackTimeoutMs
         val frames = SysexFraming.buildMessage(msg)
         link.flush()
         for (i in frames.indices) {
             link.send(frames[i])
             if (i < frames.size - 1) {
-                val ack = recvPacket(link, ::isAck, ackTimeoutMs)
+                val ack = recvPacket(link, ::isAck, ackTimeout)
                     ?: throw NoAnswerException("o pedal parou de responder no meio da mensagem")
                 if (ackStatus(ack) != 0) {
                     throw Gp5Exception("o pedal rejeitou parte da mensagem (quadro danificado)")
@@ -92,7 +95,7 @@ object Gp5Protocol {
         require(bytes.isNotEmpty() && bytes[0] == 0x11.toByte()) { "comando deve começar com 0x11" }
         checkAllowedSetCommand(bytes[1].toInt() and 0xFF)
         sendMessage(link, bytes)
-        val ack = recvPacket(link, ::isAck, timeoutMs)
+        val ack = recvPacket(link, ::isAck, if (link.slow) timeoutMs * 2 else timeoutMs)
             ?: throw NoAnswerException("o pedal não confirmou a mudança")
         return ackStatus(ack) == 0
     }
@@ -100,11 +103,12 @@ object Gp5Protocol {
     /** Consulta 0x12: devolve a mensagem de resposta completa (começando com 0x12). */
     fun request(link: MidiLink, bytes: ByteArray, timeoutMs: Long = 2000): ByteArray {
         require(bytes.isNotEmpty() && bytes[0] == 0x12.toByte()) { "consulta deve começar com 0x12" }
+        val timeout = if (link.slow) timeoutMs * 2 else timeoutMs
         val cmd = bytes[1].toInt() and 0xFF
         sendMessage(link, bytes)
         val parts = mutableListOf<ByteArray>()
         var count = 0
-        val end = System.currentTimeMillis() + timeoutMs
+        val end = System.currentTimeMillis() + timeout
         while (System.currentTimeMillis() < end) {
             val p = recvPacket(link, { !isAck(it) }, end - System.currentTimeMillis()) ?: break
             if (p.index == 0) {

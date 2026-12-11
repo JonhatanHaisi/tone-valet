@@ -37,7 +37,9 @@ import java.util.concurrent.TimeUnit
  */
 class AndroidMidiTransport private constructor(
     private val device: MidiDevice,
+    private val isBle: Boolean = false,
 ) : MidiLink {
+    override val slow: Boolean get() = isBle
     private val inputPort = device.openInputPort(0)
         ?: throw IllegalStateException("não foi possível abrir a porta de entrada MIDI")
     private val queue = ArrayBlockingQueue<ByteArray>(256)
@@ -138,7 +140,7 @@ class AndroidMidiTransport private constructor(
             val manager = context.getSystemService(Context.MIDI_SERVICE) as MidiManager
             manager.openBluetoothDevice(bluetoothDevice, { device ->
                 if (device == null) onError(IllegalStateException("o pedal BLE não abriu"))
-                else onOpened(AndroidMidiTransport(device))
+                else onOpened(AndroidMidiTransport(device, isBle = true))
             }, Handler(Looper.getMainLooper()))
         }
     }
@@ -149,6 +151,15 @@ class BleMidiScanner(private val context: Context) {
     companion object {
         val BLE_MIDI_SERVICE_UUID: UUID =
             UUID.fromString("03b80e5a-ede8-4b33-a751-6ce34ec4c700")
+    }
+
+    private var callback: ScanCallback? = null
+
+    fun stopScan() {
+        val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
+        val scanner = adapter.bluetoothLeScanner ?: return
+        callback?.let { runCatching { scanner.stopScan(it) } }
+        callback = null
     }
 
     fun scan(onFound: (BluetoothDevice) -> Unit, onError: (Throwable) -> Unit) {
@@ -163,17 +174,16 @@ class BleMidiScanner(private val context: Context) {
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
-        scanner.startScan(
-            listOf(filter), settings,
-            object : ScanCallback() {
-                override fun onScanResult(callbackType: Int, result: ScanResult) {
-                    onFound(result.device)
-                }
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                onFound(result.device)
+            }
 
-                override fun onScanFailed(errorCode: Int) {
-                    onError(IllegalStateException("scan BLE falhou: $errorCode"))
-                }
-            },
-        )
+            override fun onScanFailed(errorCode: Int) {
+                onError(IllegalStateException("scan BLE falhou: $errorCode"))
+            }
+        }
+        callback = cb
+        scanner.startScan(listOf(filter), settings, cb)
     }
 }

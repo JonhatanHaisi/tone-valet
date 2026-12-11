@@ -1,6 +1,7 @@
 package com.gp5editor.ui
 
 import android.app.Application
+import android.bluetooth.BluetoothDevice
 import android.media.midi.MidiDeviceInfo
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +50,7 @@ import com.gp5editor.protocol.Gp5Protocol
 import com.gp5editor.protocol.MidiLink
 import com.gp5editor.protocol.Preset
 import com.gp5editor.transport.AndroidMidiTransport
+import com.gp5editor.transport.BleMidiScanner
 import com.gp5editor.transport.FakePedalLink
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +104,14 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
     private val _backupProgress = MutableStateFlow(0)
     val backupProgress: StateFlow<Int> = _backupProgress
 
+    private val _bleScanning = MutableStateFlow(false)
+    val bleScanning: StateFlow<Boolean> = _bleScanning
+
+    private val _bleDevices = MutableStateFlow<List<BluetoothDevice>>(emptyList())
+    val bleDevices: StateFlow<List<BluetoothDevice>> = _bleDevices
+
+    private var bleScanner: BleMidiScanner? = null
+
     private var link: MidiLink? = null
     private var androidTransport: AndroidMidiTransport? = null
 
@@ -119,6 +129,10 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissMessage() {
         _message.value = null
+    }
+
+    fun showMessage(msg: String) {
+        _message.value = msg
     }
 
     fun selectBlock(block: Int) {
@@ -145,6 +159,43 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch(Dispatchers.IO) { afterConnect(transport, "USB-MIDI") }
             },
             onError = { e -> _connection.value = ConnectionState.Error(e.message ?: "falha ao conectar") },
+        )
+    }
+
+    /** Scan BLE pelo serviço BLE-MIDI do GP-5 (não precisa parear nas configurações). */
+    fun startBleScan() {
+        val scanner = BleMidiScanner(getApplication()).also { bleScanner = it }
+        _bleDevices.value = emptyList()
+        _bleScanning.value = true
+        scanner.scan(
+            onFound = { device ->
+                if (_bleDevices.value.none { it.address == device.address }) {
+                    _bleDevices.value = _bleDevices.value + device
+                }
+            },
+            onError = { e ->
+                _bleScanning.value = false
+                _message.value = "Scan Bluetooth falhou: ${e.message}"
+            },
+        )
+    }
+
+    fun stopBleScan() {
+        bleScanner?.stopScan()
+        _bleScanning.value = false
+    }
+
+    fun connectBluetooth(device: BluetoothDevice) {
+        stopBleScan()
+        _connection.value = ConnectionState.Connecting
+        AndroidMidiTransport.openBluetooth(
+            getApplication(),
+            device,
+            onOpened = { transport ->
+                androidTransport = transport
+                viewModelScope.launch(Dispatchers.IO) { afterConnect(transport, "BLE-MIDI") }
+            },
+            onError = { e -> _connection.value = ConnectionState.Error(e.message ?: "falha ao conectar por Bluetooth") },
         )
     }
 
@@ -370,8 +421,58 @@ private fun DeviceScreen(viewModel: Gp5ViewModel, onDemo: () -> Unit) {
     OutlinedButton(onClick = {
         usbDevices = runCatching { AndroidMidiTransport.listMidiDevices(context) }.getOrDefault(emptyList())
     }) { Text("Atualizar lista") }
+    Spacer(Modifier.height(16.dp))
+    // Bluetooth (BLE-MIDI): scan direto pelo serviço MIDI do pedal.
+    // Não precisa parear nas configurações de Bluetooth do celular.
+    val bleScanning by viewModel.bleScanning.collectAsState()
+    val bleDevices by viewModel.bleDevices.collectAsState()
+    val blePermissions = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        if (granted.values.all { it }) viewModel.startBleScan()
+        else viewModel.showMessage("Sem a permissão de Bluetooth não dá pra procurar o pedal.")
+    }
+    Text("Bluetooth (BLE-MIDI)", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Ligue o Bluetooth no pedal segurando o knob PARA e toque em procurar. Não precisa parear nas configurações do celular.",
+        style = MaterialTheme.typography.bodySmall,
+    )
     Spacer(Modifier.height(8.dp))
-    Text("Bluetooth (BLE-MIDI): ligue o BT no pedal segurando o knob PARA e procure o GP-5 nas configurações de Bluetooth do celular. Depois ele aparece aqui como dispositivo MIDI.")
+    if (bleScanning) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+            Text("Procurando pedal…")
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { viewModel.stopBleScan() }) { Text("Parar") }
+        }
+    } else {
+        OutlinedButton(onClick = {
+            val perms = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                arrayOf(
+                    android.Manifest.permission.BLUETOOTH_SCAN,
+                    android.Manifest.permission.BLUETOOTH_CONNECT,
+                )
+            } else {
+                arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+            val missing = perms.filter {
+                androidx.core.content.ContextCompat.checkSelfPermission(context, it) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+            if (missing.isEmpty()) viewModel.startBleScan() else blePermissions.launch(missing.toTypedArray())
+        }) { Text("Procurar pedal por Bluetooth") }
+    }
+    if (bleDevices.isEmpty() && !bleScanning) {
+        Text("Nenhum pedal encontrado ainda.", style = MaterialTheme.typography.bodySmall)
+    }
+    bleDevices.forEach { device ->
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                .clickable { viewModel.connectBluetooth(device) },
+        ) {
+            Text(device.name ?: "GP-5", modifier = Modifier.padding(16.dp))
+        }
+    }
     Spacer(Modifier.height(12.dp))
     OutlinedButton(onClick = onDemo) { Text("Modo demonstração (sem pedal)") }
 }
