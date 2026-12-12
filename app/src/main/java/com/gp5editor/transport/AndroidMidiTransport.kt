@@ -55,9 +55,18 @@ class AndroidMidiTransport private constructor(
     // (firmware V1.0.6) funcionavam. Bytes fora de um SysEx são ignorados.
     private val rxBuffer = ByteArrayOutputStream()
 
+    /** Diagnóstico BLE: quantos bytes crus chegaram e a última mensagem. */
+    @Volatile var rxByteCount: Int = 0
+        private set
+    @Volatile var lastRxHex: String = ""
+        private set
+
     init {
         outputPort.connect(object : MidiReceiver() {
             override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
+                rxByteCount += count
+                lastRxHex = msg.copyOfRange(offset, offset + count)
+                    .joinToString(" ") { "%02X".format(it) }
                 synchronized(rxBuffer) {
                     for (i in offset until offset + count) {
                         val b = msg[i]

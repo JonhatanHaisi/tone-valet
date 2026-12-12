@@ -212,9 +212,14 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
             val firmwareCheck = runCatching { linkMutex.withLock { Gp5Protocol.isStockFirmware(link) } }
             val firmwareOk = firmwareCheck.getOrDefault(false)
             when {
-                firmwareCheck.isFailure ->
+                firmwareCheck.isFailure -> {
+                    val diag = (androidTransport)?.let {
+                        " (bytes recebidos do pedal: ${it.rxByteCount}" +
+                            if (it.lastRxHex.isNotEmpty()) ", último: ${it.lastRxHex})" else ")"
+                    } ?: ""
                     _message.value = "Não consegui confirmar o firmware do pedal nessa conexão. " +
-                        "Se for Bluetooth, aproxima o celular do pedal, desconecta e conecta de novo."
+                        "Se for Bluetooth, aproxima o celular do pedal, desconecta e conecta de novo.$diag"
+                }
                 !firmwareOk ->
                     _message.value = "Atenção: o firmware do pedal não é o V1.0.6 esperado. " +
                         "O app só foi validado com o firmware original V1.0.6."
