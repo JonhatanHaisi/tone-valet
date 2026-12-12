@@ -186,17 +186,17 @@ object Gp5Protocol {
     }
 
     fun currentPreset(link: MidiLink): Int {
-        val r = request(link, byteArrayOf(0x12, 0x43))
+        val r = retry(link) { request(link, byteArrayOf(0x12, 0x43)) }
         return (r[2].toInt() and 0xFF) or ((r[3].toInt() and 0xFF) shl 8)
     }
 
     fun hasUnsavedEdits(link: MidiLink): Boolean {
-        val r = request(link, byteArrayOf(0x12, 0x45))
+        val r = retry(link) { request(link, byteArrayOf(0x12, 0x45)) }
         return r[2] == 1.toByte()
     }
 
     fun firmwareConstant(link: MidiLink): Int {
-        val r = request(link, byteArrayOf(0x12, 0x1A))
+        val r = retry(link) { request(link, byteArrayOf(0x12, 0x1A)) }
         return (r[2].toInt() and 0xFF) or ((r[3].toInt() and 0xFF) shl 8) or
             ((r[4].toInt() and 0xFF) shl 16) or ((r[5].toInt() and 0xFF) shl 24)
     }

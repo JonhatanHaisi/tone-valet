@@ -49,12 +49,14 @@ import com.gp5editor.protocol.CcMap
 import com.gp5editor.protocol.Effect
 import com.gp5editor.protocol.Gp5Protocol
 import com.gp5editor.protocol.MidiLink
+import com.gp5editor.protocol.NoAnswerException
 import com.gp5editor.protocol.Preset
 import com.gp5editor.transport.AndroidMidiTransport
 import com.gp5editor.transport.BleMidiScanner
 import com.gp5editor.transport.FakePedalLink
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -203,10 +205,19 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
     private fun afterConnect(link: MidiLink, transportName: String) {
         this.link = link
         viewModelScope.launch(Dispatchers.IO) {
-            val firmwareOk = runCatching { linkMutex.withLock { Gp5Protocol.isStockFirmware(link) } }.getOrDefault(false)
-            if (!firmwareOk) {
-                _message.value = "Atenção: o firmware do pedal não é o V1.0.6 esperado. " +
-                    "O app só foi validado com o firmware original V1.0.6."
+            // BLE: a conexão ainda está assentando quando o Android devolve
+            // o dispositivo; mandar SysEx na hora faz o pedal não responder
+            // (e depois a conexão cai, "broken pipe").
+            if (transportName == "BLE-MIDI") delay(2000)
+            val firmwareCheck = runCatching { linkMutex.withLock { Gp5Protocol.isStockFirmware(link) } }
+            val firmwareOk = firmwareCheck.getOrDefault(false)
+            when {
+                firmwareCheck.isFailure ->
+                    _message.value = "Não consegui confirmar o firmware do pedal nessa conexão. " +
+                        "Se for Bluetooth, aproxima o celular do pedal, desconecta e conecta de novo."
+                !firmwareOk ->
+                    _message.value = "Atenção: o firmware do pedal não é o V1.0.6 esperado. " +
+                        "O app só foi validado com o firmware original V1.0.6."
             }
             _connection.value = ConnectionState.Connected(transportName, firmwareOk)
             // Sequencial, não em paralelo: lista primeiro, depois o preset.

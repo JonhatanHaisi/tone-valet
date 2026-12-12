@@ -82,7 +82,15 @@ class AndroidMidiTransport private constructor(
     }
 
     override fun send(bytes: ByteArray) {
-        inputPort.send(bytes, 0, bytes.size)
+        try {
+            inputPort.send(bytes, 0, bytes.size)
+        } catch (e: java.io.IOException) {
+            // "Broken pipe" no BLE = a conexão caiu. Vira NoAnswer para o
+            // retry do protocolo tratar, com mensagem clara na tela.
+            throw com.gp5editor.protocol.NoAnswerException(
+                "a conexão com o pedal caiu (${e.message}) — desconecta e conecta de novo",
+            )
+        }
     }
 
     override fun receive(timeoutMs: Long): ByteArray? =
