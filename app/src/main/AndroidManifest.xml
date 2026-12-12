@@ -8,7 +8,12 @@
 
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <!-- neverForLocation: o scan só procura o serviço BLE-MIDI do pedal,
+         nunca deriva localização. Sem isso, no Android 12+ o sistema pode
+         filtrar os resultados do scan por falta de ACCESS_FINE_LOCATION
+         (que aqui está limitada ao Android 11 e anteriores). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.USB_PERMISSION" />
