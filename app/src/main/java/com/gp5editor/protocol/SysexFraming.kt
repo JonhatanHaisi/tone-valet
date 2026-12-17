@@ -78,6 +78,24 @@ object SysexFraming {
         }
     }
 
+    /**
+     * Tamanho esperado do quadro no fio SEM o F7 final, a partir do prefixo
+     * já recebido; null se ainda não dá para saber.
+     *
+     * Confirmado ao vivo em 2026-12-17: no BLE-MIDI do Android a resposta do
+     * pedal chega sem o F7 (84 bytes = 4 respostas de 21 bytes à consulta de
+     * firmware, cujo quadro completo teria 22). Esperar o F7 fazia a resposta
+     * ser descartada. Como o cabeçalho traz o tamanho do payload (nibbles nas
+     * posições 7 e 8 do fio), dá para reconhecer o quadro completo pelo
+     * tamanho e fechar com um F7 sintético.
+     */
+    fun wireLengthWithoutTerminator(prefix: ByteArray): Int? {
+        if (prefix.size < 9 || prefix[0] != 0xF0.toByte()) return null
+        val len = ((prefix[7].toInt() and 0x0F) shl 4) or (prefix[8].toInt() and 0x0F)
+        if (len > CHUNK) return null
+        return 1 + 2 * (4 + len)
+    }
+
     /** Decodifica um quadro SysEx; null se não for um quadro bem formado. */
     fun parsePacket(msg: ByteArray): Packet? {
         if (msg.size < 2 || msg[0] != 0xF0.toByte() || msg[msg.size - 1] != 0xF7.toByte()) return null

@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import com.gp5editor.protocol.MidiLink
+import com.gp5editor.protocol.SysexFraming
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
@@ -71,16 +72,33 @@ class AndroidMidiTransport private constructor(
                     for (i in offset until offset + count) {
                         val b = msg[i]
                         if (b == 0xF0.toByte()) {
+                            // Um F0 novo com quadro anterior aberto: fecha o
+                            // anterior com F7 sintético em vez de descartar
+                            // (no BLE o F7 final não chega — ver abaixo).
+                            if (rxBuffer.size() > 1) enqueueFrame()
                             rxBuffer.reset()
                             rxBuffer.write(b.toInt())
                         } else if (rxBuffer.size() > 0) {
                             rxBuffer.write(b.toInt())
                             if (b == 0xF7.toByte()) {
-                                // put (não offer): a lista de presets tem ~106
-                                // quadros e offer descartava silenciosamente
-                                // quando a fila enchia.
-                                runCatching { queue.put(rxBuffer.toByteArray()) }
+                                enqueueFrame()
                                 rxBuffer.reset()
+                            } else {
+                                // BLE-MIDI (Android): a resposta do pedal chega
+                                // SEM o F7 final (confirmado ao vivo em
+                                // 2026-12-17: 4 respostas de 21 bytes à consulta
+                                // de firmware, quadro completo teria 22).
+                                // Reconhece o quadro completo pelo tamanho do
+                                // cabeçalho e fecha com F7 sintético. No USB o
+                                // F7 real chega logo depois e é ignorado
+                                // (buffer vazio), sem efeito colateral.
+                                val expected = SysexFraming.wireLengthWithoutTerminator(
+                                    rxBuffer.toByteArray(),
+                                )
+                                if (expected != null && rxBuffer.size() == expected) {
+                                    enqueueFrame()
+                                    rxBuffer.reset()
+                                }
                             }
                         }
                         // byte fora de SysEx (ex.: CC do pedal): ignora
@@ -88,6 +106,17 @@ class AndroidMidiTransport private constructor(
                 }
             }
         })
+    }
+
+    /** Enfileira o quadro montado, acrescentando o F7 se ele não veio (BLE). */
+    private fun enqueueFrame() {
+        var frame = rxBuffer.toByteArray()
+        if (frame.isEmpty() || frame[frame.size - 1] != 0xF7.toByte()) {
+            frame += 0xF7.toByte()
+        }
+        // put (não offer): a lista de presets tem ~106 quadros e offer
+        // descartava silenciosamente quando a fila enchia.
+        runCatching { queue.put(frame) }
     }
 
     override fun send(bytes: ByteArray) {

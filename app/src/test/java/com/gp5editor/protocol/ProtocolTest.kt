@@ -52,6 +52,26 @@ class ProtocolTest {
     }
 
     @Test
+    fun bleFrameWithoutTerminatorIsRecognizedByLength() {
+        // Resposta real do pedal via BLE-MIDI em 2026-12-17 (consulta de
+        // firmware): 21 bytes, sem o F7 final. O quadro completo teria 22.
+        val ble = byteArrayOf(
+            0xF0.toByte(), 0x0F, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06,
+            0x01, 0x02, 0x01, 0x0A, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01,
+            0x00, 0x01,
+        )
+        assertEquals(21, SysexFraming.wireLengthWithoutTerminator(ble))
+        val parsed = SysexFraming.parsePacket(ble + 0xF7.toByte())
+        assertTrue(parsed != null && parsed.crcOk)
+        assertArrayEquals(
+            byteArrayOf(0x12, 0x1A, 0x06, 0x00, 0x01, 0x01),
+            parsed!!.payload,
+        )
+        // Prefixo curto demais ainda não decide.
+        assertEquals(null, SysexFraming.wireLengthWithoutTerminator(ble.copyOf(5)))
+    }
+
+    @Test
     fun presetWireRoundTrip() {
         val original = Preset.blank("Teste").copy(
             volume = 77,
