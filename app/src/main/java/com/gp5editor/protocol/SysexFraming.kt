@@ -92,7 +92,11 @@ object SysexFraming {
     fun wireLengthWithoutTerminator(prefix: ByteArray): Int? {
         if (prefix.size < 9 || prefix[0] != 0xF0.toByte()) return null
         val len = ((prefix[7].toInt() and 0x0F) shl 4) or (prefix[8].toInt() and 0x0F)
-        if (len > CHUNK) return null
+        // Não limitar a CHUNK (19): esse é o tamanho que NÓS enviamos (buffer
+        // de decode do pedal no USB). A resposta do pedal por BLE pode vir em
+        // quadros maiores; limitar aqui fazia o último quadro nunca fechar.
+        // O CRC na decodificação continua barrando quadro corrompido.
+        if (len > 64) return null
         return 1 + 2 * (4 + len)
     }
 

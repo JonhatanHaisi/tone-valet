@@ -108,7 +108,7 @@ object Gp5Protocol {
         sendMessage(link, bytes)
         val parts = mutableListOf<ByteArray>()
         var count = 0
-        val end = System.currentTimeMillis() + timeout
+        var end = System.currentTimeMillis() + timeout
         while (System.currentTimeMillis() < end) {
             val p = recvPacket(link, { !isAck(it) }, end - System.currentTimeMillis()) ?: break
             if (p.index == 0) {
@@ -120,6 +120,10 @@ object Gp5Protocol {
                 continue
             }
             parts += p.payload
+            // BLE é lento: cada quadro válido renova o prazo, em vez de um
+            // prazo único para a mensagem inteira (a lista de presets, com
+            // ~106 quadros, já passou perto do limite).
+            end = System.currentTimeMillis() + timeout
             if (parts.size == count) {
                 val out = ByteArray(parts.sumOf { it.size })
                 var o = 0

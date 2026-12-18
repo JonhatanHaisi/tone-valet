@@ -138,6 +138,12 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
         _message.value = msg
     }
 
+    /** Diagnóstico de recepção para mensagens de erro (bytes/quadros/último). */
+    private fun rxDiag(): String = androidTransport?.let {
+        " (bytes: ${it.rxByteCount}, quadros: ${it.framesReceived}" +
+            if (it.lastFrameHex.isNotEmpty()) ", último quadro: ${it.lastFrameHex})" else ")"
+    } ?: ""
+
     fun selectBlock(block: Int) {
         _selectedBlock.value = block
     }
@@ -228,7 +234,7 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
             // Sequencial, não em paralelo: lista primeiro, depois o preset.
             runCatching { linkMutex.withLock { Gp5Protocol.listPresets(link) } }
                 .onSuccess { _presetList.value = it }
-                .onFailure { _message.value = "Não consegui listar os presets: ${it.message}" }
+                .onFailure { _message.value = "Não consegui listar os presets: ${it.message}${rxDiag()}" }
             loadPresetBlocking(link, _currentIndex.value)
         }
     }
@@ -238,7 +244,7 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
         _busy.value = true
         runCatching { linkMutex.withLock { Gp5Protocol.readPreset(l, n) } }
             .onSuccess { _currentPreset.value = it }
-            .onFailure { _message.value = "Não consegui ler o preset ${Preset.label(n)}: ${it.message}" }
+            .onFailure { _message.value = "Não consegui ler o preset ${Preset.label(n)}: ${it.message}${rxDiag()}" }
         _busy.value = false
     }
 
@@ -256,7 +262,7 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { linkMutex.withLock { Gp5Protocol.listPresets(l) } }
                 .onSuccess { _presetList.value = it }
-                .onFailure { _message.value = "Não consegui listar os presets: ${it.message}" }
+                .onFailure { _message.value = "Não consegui listar os presets: ${it.message}${rxDiag()}" }
         }
     }
 

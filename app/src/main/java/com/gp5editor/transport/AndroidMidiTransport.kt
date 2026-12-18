@@ -61,6 +61,11 @@ class AndroidMidiTransport private constructor(
         private set
     @Volatile var lastRxHex: String = ""
         private set
+    /** Diagnóstico: quadros SysEx completos enfileirados e o último deles. */
+    @Volatile var framesReceived: Int = 0
+        private set
+    @Volatile var lastFrameHex: String = ""
+        private set
 
     init {
         outputPort.connect(object : MidiReceiver() {
@@ -114,6 +119,8 @@ class AndroidMidiTransport private constructor(
         if (frame.isEmpty() || frame[frame.size - 1] != 0xF7.toByte()) {
             frame += 0xF7.toByte()
         }
+        framesReceived++
+        lastFrameHex = frame.joinToString(" ") { "%02X".format(it) }
         // put (não offer): a lista de presets tem ~106 quadros e offer
         // descartava silenciosamente quando a fila enchia.
         runCatching { queue.put(frame) }
