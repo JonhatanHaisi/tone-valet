@@ -93,10 +93,11 @@ object SysexFraming {
         if (prefix.size < 9 || prefix[0] != 0xF0.toByte()) return null
         val len = ((prefix[7].toInt() and 0x0F) shl 4) or (prefix[8].toInt() and 0x0F)
         // Não limitar a CHUNK (19): esse é o tamanho que NÓS enviamos (buffer
-        // de decode do pedal no USB). A resposta do pedal por BLE pode vir em
-        // quadros maiores; limitar aqui fazia o último quadro nunca fechar.
-        // O CRC na decodificação continua barrando quadro corrompido.
-        if (len > 64) return null
+        // de decode do pedal no USB). A resposta do pedal por BLE vem em
+        // quadros de 100 bytes de payload (confirmado ao vivo em 2026-12-18:
+        // ler preset = 5 quadros, cabeçalho AC 05 03 64); limitar aqui fazia
+        // o último quadro nunca fechar. O CRC na decodificação continua
+        // barrando quadro corrompido, então não há teto além do byte de len.
         return 1 + 2 * (4 + len)
     }
 

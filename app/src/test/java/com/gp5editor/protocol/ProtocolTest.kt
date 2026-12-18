@@ -72,6 +72,26 @@ class ProtocolTest {
     }
 
     @Test
+    fun bleLargeFrameIsRecognizedByLength() {
+        // Por BLE o pedal responde em quadros de 100 bytes de payload
+        // (2026-12-18: ler preset = 5 quadros). O fechamento por tamanho
+        // não pode limitar o len aos 19 bytes do USB.
+        val payload = ByteArray(100) { it.toByte() }
+        val body = byteArrayOf(0, 5, 3, 100) + payload
+        body[0] = Crc8.compute(byteArrayOf(0, 5, 3, 100) + payload).toByte()
+        val wire = ByteArray(1 + body.size * 2)
+        wire[0] = 0xF0.toByte()
+        for (i in body.indices) {
+            wire[1 + i * 2] = (body[i].toInt() shr 4 and 0x0F).toByte()
+            wire[2 + i * 2] = (body[i].toInt() and 0x0F).toByte()
+        }
+        assertEquals(wire.size, SysexFraming.wireLengthWithoutTerminator(wire))
+        val parsed = SysexFraming.parsePacket(wire + 0xF7.toByte())
+        assertTrue(parsed != null && parsed.crcOk && parsed.total == 5 && parsed.index == 3)
+        assertArrayEquals(payload, parsed!!.payload)
+    }
+
+    @Test
     fun presetWireRoundTrip() {
         val original = Preset.blank("Teste").copy(
             volume = 77,
