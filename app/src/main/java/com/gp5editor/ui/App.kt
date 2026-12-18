@@ -159,6 +159,9 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connectUsb(info: MidiDeviceInfo) {
+        runCatching { androidTransport?.close() }
+        androidTransport = null
+        link = null
         _connection.value = ConnectionState.Connecting
         AndroidMidiTransport.openUsb(
             getApplication(),
@@ -194,21 +197,47 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
         _bleScanning.value = false
     }
 
-    fun connectBluetooth(device: BluetoothDevice) {
+    fun connectBluetooth(device: BluetoothDevice, attempt: Int = 0) {
         stopBleScan()
+        // Fecha uma conexão anterior antes de abrir outra: deixar a antiga
+        // aberta faz o pedal (que aceita uma conexão BLE por vez) recusar a
+        // nova, e aí nada responde (0 bytes / broken pipe) até fechar o app.
+        runCatching { androidTransport?.close() }
+        androidTransport = null
+        link = null
         _connection.value = ConnectionState.Connecting
         AndroidMidiTransport.openBluetooth(
             getApplication(),
             device,
             onOpened = { transport ->
                 androidTransport = transport
-                viewModelScope.launch(Dispatchers.IO) { afterConnect(transport, "BLE-MIDI") }
+                // Se a primeira tentativa não responder nada, reabre a
+                // conexão uma vez sozinho — é o que o usuário fazia na mão
+                // fechando e abrindo o app (confirmado em 2026-12-18).
+                val retry = if (attempt == 0) {
+                    {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            delay(1000)
+                            connectBluetooth(device, attempt = 1)
+                        }
+                        Unit
+                    }
+                } else {
+                    null
+                }
+                viewModelScope.launch(Dispatchers.IO) {
+                    afterConnect(transport, "BLE-MIDI", retry)
+                }
             },
             onError = { e -> _connection.value = ConnectionState.Error(e.message ?: "falha ao conectar por Bluetooth") },
         )
     }
 
-    private fun afterConnect(link: MidiLink, transportName: String) {
+    private fun afterConnect(
+        link: MidiLink,
+        transportName: String,
+        retryConnect: (() -> Unit)? = null,
+    ) {
         this.link = link
         viewModelScope.launch(Dispatchers.IO) {
             // BLE: a conexão ainda está assentando quando o Android devolve
@@ -216,6 +245,12 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
             // (e depois a conexão cai, "broken pipe").
             if (transportName == "BLE-MIDI") delay(2000)
             val firmwareCheck = runCatching { linkMutex.withLock { Gp5Protocol.isStockFirmware(link) } }
+            if (firmwareCheck.isFailure && retryConnect != null) {
+                // Conexão morta logo de cara (0 bytes / broken pipe): reabre
+                // uma vez em vez de mostrar erro e seguir com link quebrado.
+                retryConnect()
+                return@launch
+            }
             val firmwareOk = firmwareCheck.getOrDefault(false)
             when {
                 firmwareCheck.isFailure -> {
