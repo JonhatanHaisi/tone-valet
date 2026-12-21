@@ -448,100 +448,70 @@ fun Gp5App(viewModel: Gp5ViewModel) {
 
 
 /**
- * Ilustração da pedaleira desenhada em Canvas, seguindo a imagem de
- * referência aprovada em 2026-12-21: corpo escuro, knobs, display com
- * forma de onda âmbar, footswitches com anel âmbar e anéis de scan.
+ * Card de pedaleira encontrada, seguindo a referência aprovada em
+ * 2026-12-21: fundo escuro translúcido, borda âmbar fina, ícone circular
+ * âmbar à esquerda e chevron à direita.
  */
 @Composable
-private fun PedalIllustration() {
+private fun FoundPedalCard(title: String, subtitle: String, bluetooth: Boolean, onClick: () -> Unit) {
     val amber = Color(0xFFFFB340)
-    Canvas(modifier = Modifier.fillMaxWidth().height(240.dp)) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        // Anéis de scan ao redor do pedal.
-        for (i in 1..3) {
-            drawCircle(
-                color = amber.copy(alpha = 0.22f - i * 0.05f),
-                radius = size.minDimension * (0.30f + i * 0.09f),
-                center = Offset(cx, cy + size.height * 0.06f),
-                style = Stroke(width = 2f),
-            )
-        }
-        // Corpo do pedal.
-        val bodyW = size.width * 0.62f
-        val bodyH = size.height * 0.62f
-        val left = cx - bodyW / 2f
-        val top = cy - bodyH / 2f
-        drawRoundRect(
-            color = Color(0xFF232327),
-            topLeft = Offset(left, top),
-            size = Size(bodyW, bodyH),
-            cornerRadius = CornerRadius(28f, 28f),
-        )
-        drawRoundRect(
-            color = amber.copy(alpha = 0.45f),
-            topLeft = Offset(left, top),
-            size = Size(bodyW, bodyH),
-            cornerRadius = CornerRadius(28f, 28f),
-            style = Stroke(width = 2.5f),
-        )
-        // Knobs.
-        for (i in 0..4) {
-            val kx = left + bodyW * (0.16f + i * 0.17f)
-            val ky = top + bodyH * 0.16f
-            drawCircle(Color(0xFF101012), bodyW * 0.045f, Offset(kx, ky))
-            drawCircle(
-                amber.copy(alpha = 0.8f), bodyW * 0.045f, Offset(kx, ky),
-                style = Stroke(width = 2f),
-            )
-            drawLine(
-                amber, Offset(kx, ky),
-                Offset(kx, ky - bodyW * 0.04f), strokeWidth = 3f,
-            )
-        }
-        // Display com forma de onda.
-        val dispW = bodyW * 0.44f
-        val dispH = bodyH * 0.26f
-        val dispLeft = cx - dispW / 2f
-        val dispTop = top + bodyH * 0.30f
-        drawRoundRect(
-            color = Color(0xFF2A1D0D),
-            topLeft = Offset(dispLeft, dispTop),
-            size = Size(dispW, dispH),
-            cornerRadius = CornerRadius(14f, 14f),
-        )
-        drawRoundRect(
-            color = amber.copy(alpha = 0.6f),
-            topLeft = Offset(dispLeft, dispTop),
-            size = Size(dispW, dispH),
-            cornerRadius = CornerRadius(14f, 14f),
-            style = Stroke(width = 2f),
-        )
-        val wave = Path().apply {
-            val midY = dispTop + dispH / 2f
-            moveTo(dispLeft + dispW * 0.08f, midY)
-            cubicTo(
-                dispLeft + dispW * 0.30f, midY - dispH * 0.42f,
-                dispLeft + dispW * 0.42f, midY + dispH * 0.36f,
-                dispLeft + dispW * 0.58f, midY - dispH * 0.10f,
-            )
-            cubicTo(
-                dispLeft + dispW * 0.72f, midY - dispH * 0.40f,
-                dispLeft + dispW * 0.84f, midY + dispH * 0.18f,
-                dispLeft + dispW * 0.93f, midY,
-            )
-        }
-        drawPath(wave, amber, style = Stroke(width = 4f))
-        // Footswitches com anel âmbar.
-        for (fx in listOf(left + bodyW * 0.22f, left + bodyW * 0.78f)) {
-            val fy = top + bodyH * 0.80f
-            drawCircle(amber.copy(alpha = 0.18f), bodyW * 0.085f, Offset(fx, fy))
-            drawCircle(
-                amber, bodyW * 0.075f, Offset(fx, fy),
-                style = Stroke(width = 3f),
-            )
-            drawCircle(Color(0xFF3A3A40), bodyW * 0.045f, Offset(fx, fy))
-            drawCircle(Color(0xFF8A8A92), bodyW * 0.028f, Offset(fx, fy))
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { onClick() },
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1B16)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, amber.copy(alpha = 0.55f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Círculo com o símbolo de Bluetooth ou USB desenhado.
+            Canvas(modifier = Modifier.width(52.dp).height(52.dp)) {
+                drawCircle(
+                    color = amber.copy(alpha = 0.12f),
+                    radius = size.minDimension / 2f,
+                )
+                drawCircle(
+                    color = amber.copy(alpha = 0.7f),
+                    radius = size.minDimension / 2f,
+                    style = Stroke(width = 2f),
+                )
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val r = size.minDimension * 0.26f
+                if (bluetooth) {
+                    // Runa do Bluetooth: traço vertical + dois triângulos.
+                    val path = Path().apply {
+                        moveTo(cx - r * 0.7f, cy - r * 0.7f)
+                        lineTo(cx + r * 0.7f, cy + r * 0.7f)
+                        lineTo(cx, cy + r * 1.4f)
+                        lineTo(cx, cy - r * 1.4f)
+                        lineTo(cx + r * 0.7f, cy - r * 0.7f)
+                        lineTo(cx - r * 0.7f, cy + r * 0.7f)
+                    }
+                    drawPath(path, amber, style = Stroke(width = 4f))
+                } else {
+                    // Plugue USB simplificado: retângulo + cabo.
+                    drawRoundRect(
+                        color = amber,
+                        topLeft = Offset(cx - r * 0.8f, cy - r * 1.1f),
+                        size = Size(r * 1.6f, r * 1.1f),
+                        cornerRadius = CornerRadius(4f, 4f),
+                        style = Stroke(width = 4f),
+                    )
+                    drawLine(amber, Offset(cx, cy), Offset(cx, cy + r * 1.3f), strokeWidth = 4f)
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -632,30 +602,19 @@ private fun DeviceScreen(viewModel: Gp5ViewModel) {
         // USB primeiro (prioridade); Bluetooth só aparece sem cabo.
         usbDevices.forEach { info ->
             val name = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Pedaleira"
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    .clickable { viewModel.connectUsb(info) },
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                ),
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(name, fontWeight = FontWeight.Bold)
-                    Text("USB · toque para conectar", style = MaterialTheme.typography.bodySmall)
-                }
-            }
+            FoundPedalCard(
+                title = name,
+                subtitle = "USB · toque para conectar",
+                bluetooth = false,
+            ) { viewModel.connectUsb(info) }
         }
         if (usbDevices.isEmpty()) {
             bleDevices.forEach { device ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                        .clickable { viewModel.connectBluetooth(device) },
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(device.name ?: "Pedaleira", fontWeight = FontWeight.Bold)
-                        Text("Bluetooth · toque para conectar", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                FoundPedalCard(
+                    title = device.name ?: "Pedaleira",
+                    subtitle = "Bluetooth · toque para conectar",
+                    bluetooth = true,
+                ) { viewModel.connectBluetooth(device) }
             }
             if (bleDevices.isNotEmpty() && bleScanning) {
                 Text("Ainda procurando…", style = MaterialTheme.typography.bodySmall)
