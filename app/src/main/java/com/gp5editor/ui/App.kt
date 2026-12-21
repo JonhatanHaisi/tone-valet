@@ -399,8 +399,12 @@ fun Gp5App(viewModel: Gp5ViewModel) {
     var showBackupDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Tone Valet", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Editor de pedaleira", style = MaterialTheme.typography.bodySmall)
+        Text("Tone Valet", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Text(
+            "Editor de pedaleira",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(Modifier.height(12.dp))
         when (val c = connection) {
             is ConnectionState.Disconnected -> DeviceScreen(viewModel = viewModel)
@@ -581,18 +585,24 @@ private fun DeviceScreen(viewModel: Gp5ViewModel) {
         PedalIllustration()
         Spacer(Modifier.height(16.dp))
         if (usbDevices.isEmpty() && bleDevices.isEmpty()) {
-            CircularProgressIndicator()
-            Spacer(Modifier.height(16.dp))
-            Text("Procurando sua pedaleira…", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Text(
-                "USB tem prioridade. Se não houver cabo, procuro por Bluetooth.",
-                style = MaterialTheme.typography.bodySmall,
+                "Procurando sua pedaleira…",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "USB tem prioridade. Se não houver cabo,\nprocuro por Bluetooth.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(14.dp))
             Text(
                 "Sem cabo? Ligue o Bluetooth no pedal segurando o knob PARA.",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         } else {
