@@ -606,14 +606,12 @@ private fun DeviceScreen(viewModel: Gp5ViewModel) {
                 textAlign = TextAlign.Center,
             )
         } else {
-            Text("Pedaleira encontrada", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
         }
         // USB primeiro (prioridade); Bluetooth só aparece sem cabo.
         usbDevices.forEach { info ->
-            val name = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Pedaleira"
             FoundPedalCard(
-                title = name,
+                title = "Pedaleira encontrada",
                 subtitle = "USB · toque para conectar",
                 bluetooth = false,
             ) { viewModel.connectUsb(info) }
@@ -621,13 +619,10 @@ private fun DeviceScreen(viewModel: Gp5ViewModel) {
         if (usbDevices.isEmpty()) {
             bleDevices.forEach { device ->
                 FoundPedalCard(
-                    title = device.name ?: "Pedaleira",
+                    title = "Pedaleira encontrada",
                     subtitle = "Bluetooth · toque para conectar",
                     bluetooth = true,
                 ) { viewModel.connectBluetooth(device) }
-            }
-            if (bleDevices.isNotEmpty() && bleScanning) {
-                Text("Ainda procurando…", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
