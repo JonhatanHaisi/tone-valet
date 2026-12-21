@@ -403,8 +403,8 @@ fun Gp5App(viewModel: Gp5ViewModel) {
     var showBackupDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("GP-5 Editor", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Editor para Valeton GP-5 — firmware original V1.0.6", style = MaterialTheme.typography.bodySmall)
+        Text("Tone Valet", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Editor de pedaleira", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
         when (val c = connection) {
             is ConnectionState.Disconnected -> DeviceScreen(
@@ -455,84 +455,118 @@ fun Gp5App(viewModel: Gp5ViewModel) {
 
 @Composable
 private fun DeviceScreen(viewModel: Gp5ViewModel, onDemo: () -> Unit) {
+    // Tela inicial (implementação real, 2026-12-21): só scan + seleção.
+    // USB tem prioridade: se houver pedal no cabo, o scan Bluetooth nem
+    // roda; se o cabo for plugado com a tela aberta, a preferência volta
+    // pro USB na hora (polling de 1s enquanto a tela está aberta).
     val context = androidx.compose.ui.platform.LocalContext.current
     var usbDevices by remember { mutableStateOf<List<MidiDeviceInfo>>(emptyList()) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        usbDevices = runCatching { AndroidMidiTransport.listMidiDevices(context) }.getOrDefault(emptyList())
-    }
-    Text("Conectar ao pedal", style = MaterialTheme.typography.titleMedium)
-    Spacer(Modifier.height(8.dp))
-    if (usbDevices.isEmpty()) {
-        Text("Nenhum dispositivo USB-MIDI encontrado. Ligue o pedal no celular com o cabo OTG e toque em atualizar.")
-    } else {
-        usbDevices.forEach { info ->
-            val name = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Dispositivo MIDI"
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    .clickable { viewModel.connectUsb(info) },
-            ) {
-                Text(name, modifier = Modifier.padding(16.dp))
-            }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    OutlinedButton(onClick = {
-        usbDevices = runCatching { AndroidMidiTransport.listMidiDevices(context) }.getOrDefault(emptyList())
-    }) { Text("Atualizar lista") }
-    Spacer(Modifier.height(16.dp))
-    // Bluetooth (BLE-MIDI): scan direto pelo serviço MIDI do pedal.
-    // Não precisa parear nas configurações de Bluetooth do celular.
     val bleScanning by viewModel.bleScanning.collectAsState()
     val bleDevices by viewModel.bleDevices.collectAsState()
     val blePermissions = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
         if (granted.values.all { it }) viewModel.startBleScan()
-        else viewModel.showMessage("Sem a permissão de Bluetooth não dá pra procurar o pedal.")
+        else viewModel.showMessage("Sem a permissão de Bluetooth só dá pra conectar pelo cabo USB.")
     }
-    Text("Bluetooth (BLE-MIDI)", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Ligue o Bluetooth no pedal segurando o knob PARA e toque em procurar. Não precisa parear nas configurações do celular.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    Spacer(Modifier.height(8.dp))
-    if (bleScanning) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
-            Text("Procurando pedal…")
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { viewModel.stopBleScan() }) { Text("Parar") }
+
+    fun blePermsMissing(): Array<String> {
+        val perms = if (android.os.Build.VERSION.SDK_INT >= 31) {
+            arrayOf(
+                android.Manifest.permission.BLUETOOTH_SCAN,
+                android.Manifest.permission.BLUETOOTH_CONNECT,
+            )
+        } else {
+            arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
         }
-    } else {
-        OutlinedButton(onClick = {
-            val perms = if (android.os.Build.VERSION.SDK_INT >= 31) {
-                arrayOf(
-                    android.Manifest.permission.BLUETOOTH_SCAN,
-                    android.Manifest.permission.BLUETOOTH_CONNECT,
-                )
-            } else {
-                arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
-            }
-            val missing = perms.filter {
-                androidx.core.content.ContextCompat.checkSelfPermission(context, it) !=
-                    android.content.pm.PackageManager.PERMISSION_GRANTED
-            }
-            if (missing.isEmpty()) viewModel.startBleScan() else blePermissions.launch(missing.toTypedArray())
-        }) { Text("Procurar pedal por Bluetooth") }
+        return perms.filter {
+            androidx.core.content.ContextCompat.checkSelfPermission(context, it) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }.toTypedArray()
     }
-    if (bleDevices.isEmpty() && !bleScanning) {
-        Text("Nenhum pedal encontrado ainda.", style = MaterialTheme.typography.bodySmall)
-    }
-    bleDevices.forEach { device ->
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                .clickable { viewModel.connectBluetooth(device) },
-        ) {
-            Text(device.name ?: "GP-5", modifier = Modifier.padding(16.dp))
+
+    // Scan automático ao abrir: USB primeiro; sem USB, Bluetooth.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        usbDevices = runCatching { AndroidMidiTransport.listMidiDevices(context) }
+            .getOrDefault(emptyList())
+        if (usbDevices.isEmpty()) {
+            val missing = blePermsMissing()
+            if (missing.isEmpty()) viewModel.startBleScan() else blePermissions.launch(missing)
         }
     }
-    Spacer(Modifier.height(12.dp))
-    OutlinedButton(onClick = onDemo) { Text("Modo demonstração (sem pedal)") }
+    // USB plugado/desplugado com a tela aberta muda a preferência.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            val now = runCatching { AndroidMidiTransport.listMidiDevices(context) }
+                .getOrDefault(emptyList())
+            val hadUsb = usbDevices.isNotEmpty()
+            usbDevices = now
+            when {
+                now.isNotEmpty() && viewModel.bleScanning.value -> viewModel.stopBleScan()
+                now.isEmpty() && hadUsb && blePermsMissing().isEmpty() &&
+                    !viewModel.bleScanning.value -> viewModel.startBleScan()
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(24.dp))
+        if (usbDevices.isEmpty() && bleDevices.isEmpty()) {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text("Procurando sua pedaleira…", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "USB tem prioridade. Se não houver cabo, procuro por Bluetooth.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Sem cabo? Ligue o Bluetooth no pedal segurando o knob PARA.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            Text("Pedaleira encontrada", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+        }
+        // USB primeiro (prioridade); Bluetooth só aparece sem cabo.
+        usbDevices.forEach { info ->
+            val name = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "Pedaleira"
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .clickable { viewModel.connectUsb(info) },
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                ),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(name, fontWeight = FontWeight.Bold)
+                    Text("USB · toque para conectar", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (usbDevices.isEmpty()) {
+            bleDevices.forEach { device ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        .clickable { viewModel.connectBluetooth(device) },
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(device.name ?: "Pedaleira", fontWeight = FontWeight.Bold)
+                        Text("Bluetooth · toque para conectar", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (bleDevices.isNotEmpty() && bleScanning) {
+                Text("Ainda procurando…", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        TextButton(onClick = onDemo) { Text("Modo demonstração (sem pedal)") }
+    }
 }
 
 @Composable
