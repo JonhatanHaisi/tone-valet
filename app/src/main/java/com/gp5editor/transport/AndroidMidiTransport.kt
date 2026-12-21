@@ -172,8 +172,13 @@ class AndroidMidiTransport private constructor(
             }
         }
 
-        @Deprecated("Use listMidiDevices", ReplaceWith("listMidiDevices(context)"))
-        fun listUsbDevices(context: Context): List<MidiDeviceInfo> = listMidiDevices(context)
+        /**
+         * Só dispositivos USB de verdade. listMidiDevices também traz o
+         * pedal BLE já conhecido pelo Android ("GP-5 BLE"), que aparecia
+         * rotulado como USB na tela inicial (print do usuário, 2026-12-21).
+         */
+        fun listUsbDevices(context: Context): List<MidiDeviceInfo> =
+            listMidiDevices(context).filter { it.type == MidiDeviceInfo.TYPE_USB }
 
         fun openUsb(context: Context, info: MidiDeviceInfo, onOpened: (AndroidMidiTransport) -> Unit, onError: (Throwable) -> Unit) {
             val manager = context.getSystemService(Context.MIDI_SERVICE) as MidiManager

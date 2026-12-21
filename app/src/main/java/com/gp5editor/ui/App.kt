@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,7 +60,6 @@ import com.gp5editor.protocol.NoAnswerException
 import com.gp5editor.protocol.Preset
 import com.gp5editor.transport.AndroidMidiTransport
 import com.gp5editor.transport.BleMidiScanner
-import com.gp5editor.transport.FakePedalLink
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -152,16 +152,6 @@ class Gp5ViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectBlock(block: Int) {
         _selectedBlock.value = block
-    }
-
-    /** Modo demonstração: pedal simulado, sem hardware. */
-    fun connectDemo() {
-        viewModelScope.launch(Dispatchers.IO) {
-            _connection.value = ConnectionState.Connecting
-            val fake = FakePedalLink()
-            link = fake
-            afterConnect(fake, "Demonstração (pedal simulado)")
-        }
     }
 
     fun connectUsb(info: MidiDeviceInfo) {
@@ -413,10 +403,7 @@ fun Gp5App(viewModel: Gp5ViewModel) {
         Text("Editor de pedaleira", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
         when (val c = connection) {
-            is ConnectionState.Disconnected -> DeviceScreen(
-                viewModel = viewModel,
-                onDemo = { viewModel.connectDemo() },
-            )
+            is ConnectionState.Disconnected -> DeviceScreen(viewModel = viewModel)
             is ConnectionState.Connecting -> {
                 CircularProgressIndicator()
                 Text("Conectando…", modifier = Modifier.padding(top = 8.dp))
@@ -424,7 +411,7 @@ fun Gp5App(viewModel: Gp5ViewModel) {
             is ConnectionState.Error -> {
                 Text("Falha na conexão: ${c.message}", color = Color(0xFFB00020))
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { viewModel.connectDemo() }) { Text("Tentar modo demonstração") }
+                Button(onClick = { viewModel.disconnect() }) { Text("Voltar") }
             }
             is ConnectionState.Connected -> {
                 ConnectionBar(
@@ -560,7 +547,7 @@ private fun PedalIllustration() {
 }
 
 @Composable
-private fun DeviceScreen(viewModel: Gp5ViewModel, onDemo: () -> Unit) {
+private fun DeviceScreen(viewModel: Gp5ViewModel) {
     // Tela inicial (implementação real, 2026-12-21): só scan + seleção.
     // USB tem prioridade: se houver pedal no cabo, o scan Bluetooth nem
     // roda; se o cabo for plugado com a tela aberta, a preferência volta
@@ -593,7 +580,7 @@ private fun DeviceScreen(viewModel: Gp5ViewModel, onDemo: () -> Unit) {
 
     // Scan automático ao abrir: USB primeiro; sem USB, Bluetooth.
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        usbDevices = runCatching { AndroidMidiTransport.listMidiDevices(context) }
+        usbDevices = runCatching { AndroidMidiTransport.listUsbDevices(context) }
             .getOrDefault(emptyList())
         if (usbDevices.isEmpty()) {
             val missing = blePermsMissing()
@@ -604,7 +591,7 @@ private fun DeviceScreen(viewModel: Gp5ViewModel, onDemo: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
-            val now = runCatching { AndroidMidiTransport.listMidiDevices(context) }
+            val now = runCatching { AndroidMidiTransport.listUsbDevices(context) }
                 .getOrDefault(emptyList())
             val hadUsb = usbDevices.isNotEmpty()
             usbDevices = now
@@ -626,18 +613,20 @@ private fun DeviceScreen(viewModel: Gp5ViewModel, onDemo: () -> Unit) {
         if (usbDevices.isEmpty() && bleDevices.isEmpty()) {
             CircularProgressIndicator()
             Spacer(Modifier.height(16.dp))
-            Text("Procurando sua pedaleira…", style = MaterialTheme.typography.titleMedium)
+            Text("Procurando sua pedaleira…", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Text(
                 "USB tem prioridade. Se não houver cabo, procuro por Bluetooth.",
                 style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 "Sem cabo? Ligue o Bluetooth no pedal segurando o knob PARA.",
                 style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
             )
         } else {
-            Text("Pedaleira encontrada", style = MaterialTheme.typography.titleMedium)
+            Text("Pedaleira encontrada", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
         }
         // USB primeiro (prioridade); Bluetooth só aparece sem cabo.
@@ -672,8 +661,6 @@ private fun DeviceScreen(viewModel: Gp5ViewModel, onDemo: () -> Unit) {
                 Text("Ainda procurando…", style = MaterialTheme.typography.bodySmall)
             }
         }
-        Spacer(Modifier.height(24.dp))
-        TextButton(onClick = onDemo) { Text("Modo demonstração (sem pedal)") }
     }
 }
 
